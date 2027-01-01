@@ -2,12 +2,13 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { assertNative, capture, link, result, page, complete } from './native.mjs';
+import { programmingEvidence } from './program.mjs';
+import { openNative } from './device.mjs';
+import { assertNative, capture, result, page, complete } from './native.mjs';
 import {
-  BAUD_RATE,
   ResponseDecoder,
   decodeResponse,
   csrWeightBlocks,
@@ -76,13 +77,24 @@ export function rtlCapture(text) {
   );
 }
 
-export function viewer(exchange, fixture, loaded = false) {
+export function viewer(exchange, fixture, loaded = false, options = {}) {
+  const { react, model, evidence, session } = options;
+  if (fixture && exchange) throw Error('Cannot mix UART and replay');
+  if (react && exchange && (!evidence || !session))
+    throw Error('Missing programming evidence or active session');
+  if (model && (exchange || fixture || !react))
+    throw Error('Reference mode must be explicit and isolated');
+  const source = model ? 'reference' : fixture ? 'rtl' : 'uart';
+  const assets = react ? join(project, 'client', 'native-dist') : join(here, 'viewer');
   let busy = false,
     counter = 0,
     failed = false;
+  session?.onClosed(() => {
+    failed = true;
+  });
   const sessionId = randomBytes(24).toString('hex');
   const content = new Map([
-    ['/', ['index.html', 'text/html']],
+    ['/', [react ? 'native.html' : 'index.html', 'text/html']],
     ['/app.js', ['app.js', 'text/javascript']],
     ['/style.css', ['style.css', 'text/css']],
   ]);
@@ -103,15 +115,15 @@ export function viewer(exchange, fixture, loaded = false) {
       if (req.method === 'GET' && content.has(req.url)) {
         const [file, type] = content.get(req.url);
         res.setHeader('Content-Type', type + '; charset=utf-8');
-        return res.end(await readFile(join(here, 'viewer', file)));
+        return res.end(await readFile(join(assets, file)));
       }
       if (req.method === 'GET' && req.url === '/source') {
         res.setHeader('Content-Type', 'application/json');
         return res.end(
-          JSON.stringify({ source: fixture ? 'rtl' : 'uart', fixture, loaded, sessionId, failed }),
+          JSON.stringify({ source, fixture, loaded, sessionId, failed, busy, evidence }),
         );
       }
-      if (!exchange || req.method !== 'POST' || req.url !== '/draw')
+      if ((!exchange && !model) || req.method !== 'POST' || req.url !== '/draw')
         return stop(404, 'Unavailable');
       if (failed || req.headers['x-spikescope-session'] !== sessionId)
         return stop(409, 'Session changed or failed');
@@ -132,7 +144,9 @@ export function viewer(exchange, fixture, loaded = false) {
         res.setHeader('Content-Type', 'application/x-ndjson');
         const send = (obj) => res.write(JSON.stringify(obj) + '\n');
         try {
-          const trace = await capture(exchange, pixels, ++counter & 65535, (run) => send({ run }));
+          const trace = model
+            ? model(pixels)
+            : await capture(exchange, pixels, ++counter & 65535, (run) => send({ run }));
           send({ trace: { ...trace, capturedAt: new Date().toISOString() } });
         } catch (err) {
           failed = true;
@@ -153,8 +167,12 @@ async function main() {
   const { values: v } = parseArgs({
     options: {
       rtl: { type: 'string' },
+      react: { type: 'boolean' },
+      reference: { type: 'boolean' },
       connection: { type: 'string' },
       tty: { type: 'string' },
+      program: { type: 'string' },
+      image: { type: 'string' },
       'load-e6': { type: 'boolean' },
       port: { type: 'string', default: '8891' },
     },
@@ -162,35 +180,32 @@ async function main() {
   const port = Number(v.port);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid port');
   let session, server;
-  if (v.rtl) {
+  if ((v.program || v.image) && (!v.react || v.reference || v.rtl))
+    throw Error('Programming proof is only for React UART sessions');
+  if (v.react) {
+    for (const name of ['native.html', 'app.js', 'style.css'])
+      await readFile(join(project, 'client', 'native-dist', name));
+  }
+  if (v.reference) {
+    if (!v.react || v.rtl || v.connection || v.tty || v['load-e6'])
+      throw Error('Use --reference with --react and no device or RTL options');
+    const { reference } = await import('./reference.mjs');
+    server = viewer(null, null, false, { react: true, model: reference });
+  } else if (v.rtl) {
     if (v.connection || v.tty || v['load-e6']) throw new Error('RTL replay cannot use hardware');
-    server = viewer(null, rtlCapture(await readFile(v.rtl, 'utf8')));
+    server = viewer(null, rtlCapture(await readFile(v.rtl, 'utf8')), false, { react: v.react });
   } else {
-    const { FPGA_CLI_BIN: executable, FPGA_CLI_ROOT: root } = process.env;
-    if (!v.connection || ![root, executable, v.tty].every((x) => x && isAbsolute(x)))
-      throw new Error(
-        'Specify --rtl FILE or set FPGA_CLI_ROOT and FPGA_CLI_BIN, then provide --connection ID --tty PATH',
-      );
-    // Keep USB role discovery, JTAG exclusion and lease management in FPGA CLI.
-    const { NativeTransport } = await import(
-      pathToFileURL(join(root, 'tools/client/transport.ts'))
-    );
-    session = new NativeTransport({
-      project,
-      executable,
-      path: v.tty,
-      connection: v.connection,
-      baudRate: BAUD_RATE,
-    });
-    const exchange = link(session);
+    const evidence = v.react ? programmingEvidence(v) : undefined;
+    const device = await openNative(v);
+    session = device.session;
+    const { exchange } = device;
     try {
-      await session.open();
       assertNative(await exchange(encodeInfo()));
       if (v['load-e6']) await loadWeights(exchange);
       const s = decodeResponse(await exchange(encodeStats()));
       if (s.kind !== 'stats' || !s.weightsReady)
         throw new Error('No committed weights. Use --load-e6 to reload volatile weights.');
-      server = viewer(exchange, null, !!v['load-e6']);
+      server = viewer(exchange, null, !!v['load-e6'], { react: v.react, evidence, session });
     } catch (err) {
       await session.close();
       throw err;

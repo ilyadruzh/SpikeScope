@@ -1,0 +1,11 @@
+node_modules/
+client/dist/
+client/native-dist/
+.af-build/
+.fpga-cli/
+artifacts/
+*.fs
+*.vcd
+*.fst
+*.log
+hil.json

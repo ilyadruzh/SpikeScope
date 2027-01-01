@@ -1,0 +1,63 @@
+# SpikeScope Native. Explicit offline FPGA CLI build, independent of the legacy defaults.
+[project]
+name = "lif-snn-fpga-dock-top"
+hdl = "systemverilog"
+ci_provider = "github"
+
+[paths]
+rtl = ["rtl"]
+tb = ["tb"]
+sim = ["sim"]
+formal = ["formal"]
+boards = ["boards"]
+
+[core]
+top = "snn_uart_top"
+include_dirs = ["rtl"]
+source_globs = ["rtl/**/*.v"]
+
+[yosys]
+enabled = true
+mode = "elab_and_synth_json"
+family = "generic"
+extra_args = []
+
+[artifacts]
+root = "artifacts/openfpga-ci"
+generate_sha256sums = true
+store_tool_versions = true
+
+[policy]
+fail_closed = true
+no_vendor_tools_in_public_ci = true
+artifact_allowlist_only = true
+no_unknown_script_execution = true
+
+[[boards]]
+name = "tangprimer20k"
+enabled = true
+family = "gowin"
+top = "snn_uart_top"
+device = "GW2A-LV18PG256C8/I7"
+nextpnr_family = "GW2A-18C"
+pack_device = "GW2A-18C"
+package = "PG256"
+frequency_hz = 27000000
+programmer_board = "tangprimer20k"
+constraints = "constraints/snn_mnist_dock.cst"
+source_globs = []
+
+[boards.implementation]
+route_timeout_seconds = 7200
+threads = 3
+gowin_disable_gp_clock_routing = true
+gowin_compact_netlist = true
+
+[boards.implementation.parameters]
+NATIVE = 1
+CSR_MODE = 1
+MAX_SYNAPSES = 32768
+LOCAL_CAP = 16384
+ADDR_W = 14
+BAUD_RATE_HZ = 0
+BAUD_DIV = 234

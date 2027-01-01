@@ -1,0 +1,358 @@
+# SPDX-License-Identifier: Apache-2.0
+af_version = "0.3"
+name = "af-snn-compute"
+vendor = "accelfury"
+library = "ip"
+core = "af_snn_compute"
+version = "0.1.0"
+category = "ai_tinyml"
+boards = []
+known_limitations = ["Inference-only composition: learning runs on PC; weights loaded through load_we/load ports (word32) or CSR load ports (CSR_MODE=1).", "Input synapses belong to the owning lane dst // PER_LANE (checked by host packers); in CSR_MODE=0 output synapses assigned to lane (src+dst)%LANES (pack_synapses / weightBlocks enforce placement); in CSR_MODE=1 output layer is a dense per-lane slice w_out_mem and each lane sums only its own hidden neurons.", "In CSR_MODE=0 syn_mem is synchronous BSRAM and cur_mem maps to distributed LUTRAM (RAM16SDP4); in CSR_MODE=1 in_mem (18-bit) and w_out_mem are on-chip RAM and cur_mem is group-written once per neuron per phase.", "Single clk domain with synchronous active-high rst, no CDC/PLL.", "Bitstream .fs builds use OSS yosys + nextpnr-himbaechel + gowin_pack; Fmax and utilization in artifacts/bitstreams/*/manifest.json are nextpnr OSS estimates (P&R was run). Vendor Gowin timing signoff is NOT obtained (gw_sh license connection timeout)."]
+
+[metadata]
+license = "AccelFury Source Available License v1.0"
+authors = ["lif-snn-fpga contributors"]
+description = "Two-lane LIF SNN inference engine (8 time steps by default) supporting either 32-bit synapse words (CSR_MODE=0) or 18-bit CSR inputs grouped by dst plus dense int8 output matrix (CSR_MODE=1)."
+
+[rtl]
+top = "af_snn_compute"
+language = "systemverilog"
+default_clock = "clk"
+default_reset = "rst"
+
+[sources]
+files = ["deps/af_ram_sdp.v", "deps/af_lif.v", "rtl/snn_lane.v", "rtl/af_snn_compute.v"]
+include_dirs = []
+
+[[parameters]]
+name = "INPUTS"
+kind = "integer"
+value = "784"
+min = "1"
+description = "Input pixels per frame (MNIST 28x28)."
+
+[[parameters]]
+name = "HIDDEN"
+kind = "integer"
+value = "256"
+min = "1"
+description = "Hidden LIF neurons total across lanes."
+
+[[parameters]]
+name = "LANES"
+kind = "integer"
+value = "2"
+min = "1"
+description = "Parallel synapse scan lanes."
+
+[[parameters]]
+name = "TIME_STEPS"
+kind = "integer"
+value = "8"
+min = "1"
+description = "Temporal steps per sample."
+
+[[parameters]]
+name = "THRESHOLD"
+kind = "integer"
+value = "1024"
+min = "1"
+description = "LIF threshold in 16-bit current units."
+
+[[parameters]]
+name = "LEAK_SHIFT"
+kind = "integer"
+value = "3"
+min = "0"
+description = "Leak shift toward zero."
+
+[[parameters]]
+name = "REFRACTORY"
+kind = "integer"
+value = "2"
+min = "0"
+description = "Refractory steps after spike."
+
+[[parameters]]
+name = "MAX_SYNAPSES"
+kind = "integer"
+value = "16384"
+min = "1"
+description = "Total synapse budget."
+
+[[parameters]]
+name = "LOCAL_CAP"
+kind = "integer"
+value = "8192"
+min = "1"
+description = "CSR_MODE=0: max 32-bit words per lane in syn_mem. CSR_MODE=1: max 18-bit input CSR entries per lane in in_mem (builds E6 use 16384)."
+
+[[parameters]]
+name = "PER_LANE"
+kind = "integer"
+value = "128"
+min = "1"
+description = "Hidden neurons per lane (HIDDEN/LANES)."
+
+[[parameters]]
+name = "ADDR_W"
+kind = "integer"
+value = "13"
+min = "1"
+description = "Local synapse address width."
+
+[[parameters]]
+name = "CSR_MODE"
+kind = "integer"
+value = "0"
+min = "0"
+description = "0 = 32-bit syn_mem synapse words (legacy protocol-v1 layout); 1 = 18-bit CSR input entries (src:10|weight:8) grouped by local dst via ptr_mem + dense per-lane w_out_mem int8."
+
+[[clocks]]
+name = "clk"
+
+
+[[resets]]
+name = "rst"
+active = "high"
+asynchronous = false
+clock_domain = "clk"
+
+[[ports]]
+name = "clk"
+direction = "input"
+width = 1
+kind = "clock"
+clock = "clk"
+
+[[ports]]
+name = "rst"
+direction = "input"
+width = 1
+kind = "reset"
+clock = "clk"
+
+[[ports]]
+name = "load_we"
+direction = "input"
+width = 1
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "load_lane"
+direction = "input"
+width = 2
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "load_addr"
+direction = "input"
+width = "ADDR_W"
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "load_data"
+direction = "input"
+width = 32
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "counts_we"
+direction = "input"
+width = 1
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "lane_counts"
+direction = "input"
+width = "LANES*16"
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "clear_state"
+direction = "input"
+width = 1
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "start"
+direction = "input"
+width = 1
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "busy"
+direction = "output"
+width = 1
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "done"
+direction = "output"
+width = 1
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "class_out"
+direction = "output"
+width = 4
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "scores_bus"
+direction = "output"
+width = 160
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "hidden_spikes_total"
+direction = "output"
+width = 16
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "input_spikes_total"
+direction = "output"
+width = 16
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "trace_addr"
+direction = "input"
+width = 6
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "trace_data"
+direction = "output"
+width = 32
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "trace_count"
+direction = "output"
+width = 7
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "pixel_addr"
+direction = "output"
+width = 10
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "pixel_data"
+direction = "input"
+width = 8
+clock = "clk"
+reset = "rst"
+
+[[ports]]
+name = "in_we"
+direction = "input"
+width = "1"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "in_addr"
+direction = "input"
+width = "ADDR_W"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "in_data"
+direction = "input"
+width = "18"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "ptr_we"
+direction = "input"
+width = "1"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "ptr_addr"
+direction = "input"
+width = "8"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "ptr_data"
+direction = "input"
+width = "15"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "wout_we"
+direction = "input"
+width = "1"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "wout_addr"
+direction = "input"
+width = "11"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "wout_data"
+direction = "input"
+width = "8"
+clock = "clk"
+reset = "rst"
+description = "CSR_MODE=1 write/load port (tie to 0 when CSR_MODE=0)."
+
+[[ports]]
+name = "obs_addr"
+direction = "input"
+width = "14"
+clock = "clk"
+reset = "rst"
+description = "Optional E6 observation address, bank plus region and offset. Tie low if unused."
+
+[[ports]]
+name = "obs_data"
+direction = "output"
+width = "18"
+clock = "clk"
+reset = "rst"
+description = "E6 record, bitmap byte or score one clock after obs_addr. Only committed banks have defined data."
+
+[[verification_required]]
+kind = "simulation"
+description = "Run the UART and LIF simulations with scripts/native.sh test in a fresh output directory."

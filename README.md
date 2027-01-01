@@ -1,41 +1,42 @@
 # SpikeScope
 
-Inspect a spiking digit classifier on a Sipeed Tang Primer 20K Dock. Draw a digit and follow 256 hidden neurons through eight steps. Select a neuron to see its potential before reset, stored value, spike and recovery. The ten output scores show how the decision changes.
+Draw a digit and follow a spiking classifier through eight steps. Select any of the 256 hidden neurons to see its potential, spike, reset and recovery. Ten signed scores show how the prediction changes.
 
-The live viewer reads FPGA snapshots over USB–UART. It contains no neuron simulator. The offline test uses synthetic inputs and prints a simulated UART capture. It does not measure recognition accuracy.
+![Drawing a two and inspecting its spikes in the CPU reference](docs/walkthrough.gif)
 
-## Try it offline
+This is a screen recording of the **CPU reference**. The browser sends a real drawing and replays the resulting trace. [Video](docs/walkthrough.mp4) · [Desktop](docs/recognition.png) · [Mobile](docs/mobile.png) · [RTL simulation](docs/rtl.png)
 
-Use Linux, Bash, Icarus Verilog with SystemVerilog support and Node.js 24. Run from the repository root. No npm packages are required.
+## Run locally
 
-```sh
-out=$(mktemp -d)
-bash scripts/native.sh test "$out/test"
-node host/server.mjs --rtl "$out/test/native.hex"
-```
-
-Open <http://127.0.0.1:8891>. The test fixture has a fixed input. Select **Play** or move the step slider. The first leader is 8 and the final class is 7.
-
-## Use a board
-
-This requires the Native design already running on the board and a local AccelFury FPGA CLI checkout with its matching executable. Older firmware lacks the snapshot commands. The viewer refuses it.
+Use Node.js 24 and npm. From the repository root run
 
 ```sh
-export FPGA_CLI_ROOT="$HOME/src/fpga-cli"
-export FPGA_CLI_BIN="$FPGA_CLI_ROOT/target/release/fpga"
-"$FPGA_CLI_BIN" board detect --json
-node --experimental-transform-types host/server.mjs \
-  --connection "$CONNECTION_ID" --tty "$UART_PATH" --load-e6
+npm ci --prefix client
+npm run demo --prefix client
 ```
 
-Set `CONNECTION_ID` and the absolute `UART_PATH` from discovery for the UART interface of the same device. FPGA CLI owns the serial lease and rejects JTAG. The optional `--load-e6` replaces volatile weights with the included MNIST-trained weights. Omit it to use committed weights of unknown identity. No command here programs the FPGA.
+Open <http://127.0.0.1:8891>. Draw with a mouse or finger, or choose an example. Click **Run inference**. Select a step to pause and click a cell. Amber marks a spike. A potential of 1,024 or more triggers a reset. Purple rings mark recovery.
 
-## Limits
+The CLI uses the same local service. In a second terminal run
 
-- Capturing state added zero inference cycles in the tested RTL cases. The board and physical UART have yet to be tested with this revision.
-- At 115,200 baud, reading all eight pages takes at least 519 ms. The class result arrives first. Drawings are processed one at a time.
-- The network is fixed. The ten outputs are signed scores. Neither weights nor bitstream are authenticated.
+```sh
+node client/scope-cli.mjs status
+node client/scope-cli.mjs run --example 2
+node client/scope-cli.mjs run --pixels drawing.raw --json
+```
 
-For the codec, verification limits and offline routing command see [Native trace](TRACE.md). [Licensing](LICENSING.md) covers the software and source-available hardware separately.
+The last command needs a file of 784 grayscale bytes in row order, 0 for background and 255 for ink. Use `--help` for options.
 
-Developed with **FPGA CLI by AccelFury**, a framework for FPGA design, simulation, builds, board access and evidence tracking.
+## What the data means
+
+| Mode | Source | Input |
+| --- | --- | --- |
+| CPU reference | Software model with E6 weights | Your drawing |
+| RTL replay | Captured UART responses from Icarus Verilog | Fixed synthetic test |
+| FPGA | Native snapshots read over USB–UART | One confirmed drawing at a time |
+
+The FPGA target is a Sipeed Tang Primer 20K Dock. The viewer discards incomplete UART traces. It never fills gaps from the model. The Native revision still needs a physical board test. At 115,200 baud, the eight responses alone take at least 0.50 seconds. Replay is deliberately slower. This small classifier can misread handwriting. Its scores are not probabilities.
+
+See [build, replay and hardware checks](docs/testing.md), [wire format](TRACE.md) and [licensing](LICENSING.md).
+
+Developed with **FPGA CLI by AccelFury**, a framework for FPGA design, simulation, managed builds, board access and verification records.

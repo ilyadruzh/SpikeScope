@@ -1,0 +1,6 @@
+{
+  "name": "spikescope",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" }
+}

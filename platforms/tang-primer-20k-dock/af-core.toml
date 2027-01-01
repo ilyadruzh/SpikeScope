@@ -1,0 +1,138 @@
+# SPDX-License-Identifier: Apache-2.0
+af_version = "0.3"
+name = "lif-snn-fpga-dock-top"
+vendor = "accelfury"
+library = "ip"
+core = "snn_uart_top"
+version = "0.2.0"
+category = "board_debug"
+boards = ["tangprimer20k", "sipeed_tang_primer_20k_dock"]
+known_limitations = ["Tang Primer 20K Dock only. Check board revision, constraints and UART routing before use.", "Native mode requires the complete E6 parameter tuple. No physical acceptance yet."]
+
+[metadata]
+license = "AccelFury Source Available License v1.0"
+authors = ["lif-snn-fpga contributors"]
+description = "Tang Primer 20K Dock UART top for LIF SNN: 8N1 CRC-32 framed UART (115200 via BAUD_DIV or exact average 921600 via DDS BAUD_RATE_HZ), volatile weight loader (word32 or CSR regions in CSR_MODE=1), CMD_RUN and compact CMD_RUN_FMT, spike trace."
+
+[rtl]
+top = "snn_uart_top"
+language = "systemverilog"
+default_clock = "clk"
+default_reset = "rst_n"
+
+[sources]
+files = ["rtl/uart_io.v", "rtl/snn_uart_top.v"]
+include_dirs = []
+
+[[dependencies.cores]]
+name = "af-snn-compute"
+version = ">=0.1.0"
+path = "../../cores/af-snn-compute"
+role = "LIF SNN inference engine composed behind UART command dispatcher"
+
+[[parameters]]
+name = "BAUD_DIV"
+kind = "integer"
+value = "234"
+min = "1"
+description = "Integer clock divider for UART bit period when BAUD_RATE_HZ = 0 (234 gives 115384.6 baud from 27 MHz)."
+
+[[parameters]]
+name = "BAUD_RATE_HZ"
+kind = "integer"
+value = "0"
+min = "0"
+description = "When >0 (e.g. 921600), fractional DDS baud divider produces exact average baud from 27 MHz; overrides BAUD_DIV."
+
+[[parameters]]
+name = "CSR_MODE"
+allowed = ["0", "1"]
+kind = "integer"
+value = "0"
+min = "0"
+description = "0 = 32-bit word loader; 1 = CSR-18 + dense w_out loader via LOAD_BLOCK address regions and csr_format capability bit in INFO."
+
+[[parameters]]
+name = "NATIVE"
+kind = "integer"
+value = "0"
+min = "0"
+allowed = ["0", "1"]
+description = "Enable the SpikeScope E6 UART snapshot extension. Requires CSR_MODE=1, MAX_SYNAPSES=32768, LOCAL_CAP=16384 and ADDR_W=14."
+
+[[parameters]]
+name = "MAX_SYNAPSES"
+kind = "integer"
+value = "16384"
+min = "1"
+allowed = ["16384", "32768"]
+description = "Synapse capacity for the baseline and E6 configurations."
+
+[[parameters]]
+name = "LOCAL_CAP"
+kind = "integer"
+value = "8192"
+min = "1"
+allowed = ["8192", "16384"]
+description = "Synapse words per lane for the baseline and E6 configurations."
+
+[[parameters]]
+name = "ADDR_W"
+kind = "integer"
+value = "13"
+min = "1"
+allowed = ["13", "14"]
+description = "Lane memory address width for the baseline and E6 configurations."
+
+[[clocks]]
+name = "clk"
+frequency_hz = 27000000
+
+[[resets]]
+name = "rst_n"
+active = "low"
+asynchronous = false
+clock_domain = "clk"
+
+[[ports]]
+name = "clk"
+direction = "input"
+width = 1
+kind = "clock"
+clock = "clk"
+
+[[ports]]
+name = "rst_n"
+direction = "input"
+width = 1
+kind = "reset"
+clock = "clk"
+active = "low"
+
+[[ports]]
+name = "uart_rx"
+direction = "input"
+width = 1
+clock = "clk"
+reset = "rst_n"
+description = "Asynchronous UART RX input (pin T13 on Dock, BL702 UART1_TX / external UART TX line)."
+
+[[ports]]
+name = "uart_tx"
+direction = "output"
+width = 1
+clock = "clk"
+reset = "rst_n"
+description = "Asynchronous UART TX output (pin M11 on Dock, BL702 UART1_RX / external UART RX line)."
+
+[[ports]]
+name = "led"
+direction = "output"
+width = 6
+clock = "clk"
+reset = "rst_n"
+description = "Six Dock LEDs, active-low pins: bit0 busy, bit1 weights_ready, bit2 tx_busy, bit3 done pulse, bit4 reset_n, bit5 error flag (driven inverted so pin 0 = LED on)."
+
+[[verification_required]]
+kind = "simulation"
+description = "Run the UART and LIF simulations with scripts/native.sh test in a fresh output directory."

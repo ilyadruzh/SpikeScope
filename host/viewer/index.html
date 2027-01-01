@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SpikeScope · Native</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>SpikeScope <small>Native</small></h1>
+        <output id="source">Waiting for source</output>
+      </header>
+      <section class="summary">
+        <div><label>Final prediction</label><strong id="digit">—</strong></div>
+        <div><label>Hidden spikes</label><strong id="spikes">—</strong></div>
+        <div><label>Compute at 27 MHz</label><strong id="compute">—</strong></div>
+        <div><label>Run round trip</label><strong id="round">—</strong></div>
+        <div><label>Trace readout</label><strong id="read">—</strong></div>
+      </section>
+      <div id="message" role="status">Waiting for a complete trace</div>
+      <div class="panels">
+        <section>
+          <h2 id="inputTitle">Draw a digit</h2>
+          <canvas
+            id="draw"
+            width="28"
+            height="28"
+            tabindex="0"
+            aria-label="Draw with a pointer or use arrows to move and Space to ink"
+          ></canvas>
+          <div class="row" id="actions" hidden>
+            <button id="clear">Clear</button><button id="run" class="accent" disabled>Run</button>
+          </div>
+          <p id="detail">28 × 28 pixels</p>
+        </section>
+        <section>
+          <h2>Hidden layer <span id="count"></span></h2>
+          <canvas
+            id="grid"
+            width="704"
+            height="704"
+            aria-label="256 cells in row order. Select with a pointer or the neuron number below."
+          ></canvas>
+          <div class="legend">
+            <b>● Spike</b> <em>● Potential</em> <span>● Negative</span> ○ Hold
+          </div>
+        </section>
+        <section>
+          <h2>Class scores <span id="leader">signed</span></h2>
+          <div id="scores"></div>
+        </section>
+      </div>
+      <section class="timeline">
+        <button id="play" disabled>Play</button>
+        <label for="step" id="position">Step — / 8</label>
+        <input type="range" id="step" min="0" max="7" value="0" disabled />
+      </section>
+      <section class="inspect">
+        <div class="row">
+          <h2>
+            <label for="neuron">Neuron</label>
+            <input type="number" min="0" max="255" id="neuron" value="10" />
+          </h2>
+          <output id="event">Select a cell to inspect its eight updates.</output>
+        </div>
+        <canvas
+          id="plot"
+          width="1600"
+          height="240"
+          aria-label="Pre-reset and stored membrane potential by step"
+        ></canvas>
+        <div class="legend">
+          Signed voltage counts <em>● Before reset</em> <b>● Stored</b> ┄ Threshold 1,024
+        </div>
+        <div class="table"><table id="values"></table></div>
+      </section>
+      <p id="provenance"></p>
+      <footer>
+        8 steps · 256 cells · 10 scores. The run round trip includes compute. Playback is slowed
+        down.
+      </footer>
+    </main>
+  </body>
+</html>
